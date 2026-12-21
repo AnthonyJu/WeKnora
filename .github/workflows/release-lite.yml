@@ -137,6 +137,7 @@ jobs:
 
   # ── 2b. Build Desktop APP per platform (Wails) ──
   build-desktop-app:
+    needs: build-frontend
     strategy:
       fail-fast: false
       matrix:
@@ -177,6 +178,12 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
           cache-dependency-path: frontend/package-lock.json
+
+      - name: Download frontend build
+        uses: actions/download-artifact@v8
+        with:
+          name: frontend-dist
+          path: web/
 
       - name: Install Wails CLI
         run: go install github.com/wailsapp/wails/v2/cmd/wails@latest
@@ -264,6 +271,25 @@ jobs:
           if [ -d config ]; then
             cp -r config/* "${RESOURCES}/config/"
           fi
+
+          test -f web/index.html
+          cp -R web "${RESOURCES}/web"
+
+          JIEBA_DIR="$(go list -m -f '{{.Dir}}' github.com/yanyiwu/gojieba)"
+          mkdir -p "${RESOURCES}/jieba_dict"
+          cp "${JIEBA_DIR}/deps/cppjieba/dict/jieba.dict.utf8" \
+             "${JIEBA_DIR}/deps/cppjieba/dict/hmm_model.utf8" \
+             "${JIEBA_DIR}/deps/cppjieba/dict/user.dict.utf8" \
+             "${JIEBA_DIR}/deps/cppjieba/dict/idf.utf8" \
+             "${JIEBA_DIR}/deps/cppjieba/dict/stop_words.utf8" \
+             "${RESOURCES}/jieba_dict/"
+
+          /usr/libexec/PlistBuddy -c "Delete :LSEnvironment" "${SRC}/Contents/Info.plist" 2>/dev/null || true
+          /usr/libexec/PlistBuddy -c "Add :LSEnvironment dict" "${SRC}/Contents/Info.plist"
+          /usr/libexec/PlistBuddy -c "Add :LSEnvironment:JIEBA_DICT_DIR string /Applications/WeKnora Lite.app/Contents/Resources/jieba_dict" "${SRC}/Contents/Info.plist"
+
+          codesign --force --deep --sign - "${SRC}"
+          codesign --verify --deep --strict "${SRC}"
 
           DMG_NAME="WeKnora-Lite-App_${{ steps.ver.outputs.version }}_${{ matrix.arch_label }}"
 
